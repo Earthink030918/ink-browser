@@ -50,9 +50,20 @@ const DEFAULTS = {
     deviceFontRenderer: 'canvas',
     // Flash 的 Socket 必须经本地 TCP↔WS 桥转发；关掉等于游戏连不上服务器
     socketBridge: true,
-    // 长跑纹理回收：主进程按渲染进程占用触发，页内自带 4 分钟冷却
+    // 长跑纹理回收：主进程按渲染进程占用触发，页内自带冷却
     texPurge: true,
-    purgeThresholdMB: 900
+    purgeThresholdMB: 900,
+    purgeGapMs: 240000,
+    // 渲染分辨率预算（像素）。Ruffle 按 devicePixelRatio 生成 canvas 后备
+    // 缓冲，高分屏（125%/150%/200% 缩放）上等于白烧几倍像素 —— 这是
+    // 「风扇狂转 + 键盘烫 + 掉帧」的主因。预算 = 允许的后备缓冲像素上限，
+    // 下限恒为 CSS 分辨率（只砍超采样，永不降采样，画面不会变虚）。
+    //   2200000 接近原生 / 1200000 默认 / 800000 省电 / 0 关闭
+    dprBudget: 1200000,
+    // 文本度量记忆化：砍掉 Ruffle 计算字距时的 3N 次 measure_text
+    textCache: true,
+    // 静音 log/info/debug（warn/error 全留），减少跨 wasm 边界的字符串工作
+    consoleQuiet: true
   }
 };
 

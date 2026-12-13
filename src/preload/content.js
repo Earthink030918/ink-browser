@@ -5,7 +5,7 @@ const path = require('node:path');
 const { webFrame, ipcRenderer, contextBridge } = require('electron');
 
 const FLASH_SHIM = require('./flash-shim');
-const MOLE_GUARD = require('./mole-guard');
+const { buildPre: buildPerfGuard, buildPost: buildInputGuard } = require('./mole-guard');
 
 /**
  * 页面侧 preload。
@@ -203,6 +203,19 @@ if (!isInternal) {
       // 帧率：不写会让 Ruffle 按屏幕刷新率推进逻辑（高刷屏直接双倍速）
       if (cfg.frameRate && cfg.frameRate > 0) options.frameRate = cfg.frameRate;
 
+      /* ---- 降载层（第一段）：必须早于 ruffle.js ----
+         Ruffle 在创建播放器时读 window.devicePixelRatio 决定 canvas 后备
+         缓冲大小，晚了就等于没装。这一段做三件事：
+           1. 钳制 devicePixelRatio（渲染分辨率预算，消除高分屏超采样）
+           2. 记忆化 measureText（砍掉 kerning 的 3N 次字体测量）
+           3. 静音 log/info/debug（warn/error 全留）
+         对应安卓 shell.html 的 0.2 / 0.3 / 0.5 三段。 */
+      try {
+        await webFrame.executeJavaScript(buildPerfGuard(cfg));
+      } catch (err) {
+        console.warn('[ink] perf guard (pre) failed:', err.message);
+      }
+
       await webFrame.executeJavaScript(`
         window.RufflePlayer = window.RufflePlayer || {};
         window.RufflePlayer.config = Object.assign(${JSON.stringify(options)}, window.RufflePlayer.config || {});
@@ -211,11 +224,11 @@ if (!isInternal) {
       const ok = await webFrame.executeJavaScript('!!(window.RufflePlayer && window.RufflePlayer.newest)');
       if (!ok) throw new Error('Ruffle 加载失败');
 
-      /* 守卫层（键盘守卫 + 无损纹理回收），移植自安卓微端 shell.html。
-         必须在 Ruffle 之后注入：它要包装 RufflePlayer 原型的
-         openVirtualKeyboard，并等播放器元素出现。 */
+      /* ---- 守卫层（第二段）：必须在 ruffle.js 之后 ----
+         键盘守卫要包装 RufflePlayer 原型的 openVirtualKeyboard；
+         纹理回收要等播放器元素出现。对应安卓 4.5 / 0.4 两段。 */
       try {
-        await webFrame.executeJavaScript(MOLE_GUARD);
+        await webFrame.executeJavaScript(buildInputGuard(cfg));
       } catch (err) {
         console.warn('[ink] guard install failed:', err.message);
       }

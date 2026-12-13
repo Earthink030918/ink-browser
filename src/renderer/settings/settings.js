@@ -186,6 +186,25 @@ function renderFont() {
   for (const btn of $('fontSeg').children) btn.classList.toggle('on', btn.dataset.v === mode);
 }
 
+/* 预算换算成「实际会用的 DPR」写出来 —— 用户看不懂像素数，
+   但看得懂「2.00 → 1.49」。按 960×560 的摩尔舞台算，这是最常见的情形。 */
+function renderDpr() {
+  const budget = Number(settings.flash?.dprBudget) || 0;
+  for (const btn of $('dprSeg').children) btn.classList.toggle('on', Number(btn.dataset.v) === budget);
+  const hint = $('dprHint');
+  if (!hint) return;
+  if (!budget) {
+    hint.textContent = '已关闭：完全跟随系统缩放比，高分屏上像素开销最大。';
+    return;
+  }
+  const stage = 960 * 560;
+  const cap = Math.max(1, Math.min(2.5, Math.sqrt(budget / stage)));
+  const px = Math.round(stage * cap * cap);
+  hint.textContent =
+    `按 960×560 的舞台换算：缩放比最高按 ${cap.toFixed(2)} 渲染（后备缓冲约 ${px.toLocaleString()} 像素）。` +
+    (cap < 1 ? '窗口过大时会轻微降采样。' : '不会低于原始分辨率，画面不变虚。');
+}
+
 function bindFlash() {
   $('flashStealth').checked = settings.flash?.stealth !== false;
   $('flashStealth').addEventListener('change', async (e) => {
@@ -203,6 +222,27 @@ function bindFlash() {
   $('flashPurge').addEventListener('change', async (e) => {
     await patch({ flash: { texPurge: e.target.checked } });
     toast(e.target.checked ? '已开启纹理回收' : '已关闭纹理回收');
+  });
+
+  $('flashTextCache').checked = settings.flash?.textCache !== false;
+  $('flashTextCache').addEventListener('change', async (e) => {
+    await patch({ flash: { textCache: e.target.checked } });
+    toast(e.target.checked ? '已开启文本度量缓存，刷新页面后生效' : '已关闭文本度量缓存');
+  });
+
+  $('flashConsoleQuiet').checked = settings.flash?.consoleQuiet !== false;
+  $('flashConsoleQuiet').addEventListener('change', async (e) => {
+    await patch({ flash: { consoleQuiet: e.target.checked } });
+    toast(e.target.checked ? '已静音 info 级日志，刷新页面后生效' : '已恢复全部控制台日志');
+  });
+
+  renderDpr();
+  $('dprSeg').addEventListener('click', async (e) => {
+    const btn = e.target.closest('button[data-v]');
+    if (!btn) return;
+    await patch({ flash: { dprBudget: Number(btn.dataset.v) } });
+    renderDpr();
+    toast('渲染分辨率预算已保存，刷新页面后生效');
   });
 
   renderFont();

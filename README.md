@@ -206,18 +206,53 @@ SWF: new Socket() → connect('123.206.131.236', 1863)
 结果: 4 通过 / 0 失败
 ```
 
-**⑥ 键盘守卫 + 纹理回收（v0.1.1，移植自安卓微端）**
+**⑥ 键盘守卫 + 纹理回收 + 渲染降载（v0.1.1 起，移植自安卓微端；v0.1.2 补齐降载）**
+
+安卓侧的两份原始实现**原样复制**在 `docs/android-port/`（逐字节摘录，含行号与 SHA-256，永不改写）：
+
+- [`ANDROID-RECYCLE.src.md`](docs/android-port/ANDROID-RECYCLE.src.md) — 0.3 运行时降载接口 + 0.4 无损纹理回收
+- [`ANDROID-KEYBOARD-GUARD.src.md`](docs/android-port/ANDROID-KEYBOARD-GUARD.src.md) — 4.5 软键盘 / 输入法守卫
+- [`ANDROID-PORT-MAP.md`](docs/android-port/ANDROID-PORT-MAP.md) — 机制对照表、两段式注入的原因、刻意不搬的三项、实测数据
 
 | 机制 | 安卓端做法 | 桌面端落点 |
 |---|---|---|
-| 键盘守卫 | 隐藏输入框挪进视口、`openVirtualKeyboard` 在用户手势同步栈里 focus、焦点被抢回时下一拍抢回 | `src/preload/mole-guard.js` 同一套逻辑。Ruffle 把 `#virtual-keyboard` 放在 `top:-100px`，父级 `overflow:hidden` 时聚焦会被立刻丢弃，keydown 就进不了 SWF 文本框 —— 密码看着在打、实际进游戏的字少了 |
-| 纹理回收 | 按显存闸位让 Ruffle 重建渲染目标，保状态不保纹理 | `window.__inkPurgeTex()`：容器宽度 +1px 一帧再还原，触发重新走「尺寸变化 → 重建渲染目标」，旧 WebGL 上下文被丢弃、纹理内存归还，AVM2 状态 / Socket / 登录态全部保留。冷却 4 分钟，后台不触发 |
+| 键盘守卫 | 隐藏输入框挪进视口、`openVirtualKeyboard` 在用户手势同步栈里 focus、焦点被抢回时下一拍抢回 | `src/preload/mole-guard.js` 的 `buildPost()`。Ruffle 把 `#virtual-keyboard` 放在 `top:-100px`，父级 `overflow:hidden` 时聚焦会被立刻丢弃，keydown 就进不了 SWF 文本框 —— 密码看着在打、实际进游戏的字少了 |
+| 渲染分辨率预算 | 按显示面积钳制 `devicePixelRatio`，让 canvas 后备缓冲不超预算（下限 0.7，救 GPU 内存崩溃） | `buildPre()`。**下限 1.0**：只砍「超过原生分辨率」的超采样，永不低于 CSS 像素尺寸，所以画面不会变虚 |
+| 文本度量缓存 | `measureText` 纯记忆化，砍掉 kerning 的 3N 次字体测量 | `buildPre()`。同时包 `OffscreenCanvasRenderingContext2D` 与 `CanvasRenderingContext2D`，命中率见 `__inkPerfState()` |
+| 日志分级 | 先判级别再拼字符串，丢弃路径只留一次 `typeof` | `buildPre()`。直接丢弃 `log/info/debug`，warn/error 全留 |
+| 纹理回收 | 按显存闸位让 Ruffle 重建渲染目标，保状态不保纹理 | `window.__inkPurgeTex()`：抖动 Ruffle 每帧都会读的 `devicePixelRatio`（预算 ×1.002，两帧还原），触发「重建渲染目标」，旧 WebGL 上下文被丢弃、纹理内存归还，AVM2 状态 / Socket / 登录态全部保留。默认冷却 4 分钟，后台不触发 |
+
+**为什么桌面端要拆成两段注入**：Ruffle 在**创建播放器时**读一次 `window.devicePixelRatio` 决定 canvas 后备缓冲，钳制晚了就等于没装 —— 所以降载段必须早于 `ruffle.js`；而键盘守卫要包装 `RufflePlayer` 原型的 `openVirtualKeyboard`，只能晚于它。安卓在一份 HTML 里按顺序写死，没有这个先后问题。
+
+**回收那一步踩过的坑**（记录在案，免得下次又试一遍）：第一版照搬安卓的「容器 +1px」抖动，实测**完全无效** —— 安卓抖的是自己排版的 `#wrap`，改宽高一定改变布局；桌面端播放器元素的尺寸由站点 CSS 决定（`width:100%` / 绝对定位），给它加 inline `width` 根本没改变布局盒子，Ruffle 的观察器一次都没响（实测 600ms 内 canvas 属性变更数 = 0）。改用 `devicePixelRatio` 抖动后，同样的观测口径下属性变更数 = 12，重建确认发生。
 
 桌面端有个刻意的**反向移植**：安卓那套输入去重（`DUP_MS` / `SURGE_MAX` / `ECHO_MS`）**没有搬过来**。它存在的唯一原因是 WebView 虚拟键盘会把 `value` 整段回灌；桌面没有那条通路，照搬只会重新制造「密码正确却登不上」的丢字 bug。`mole-guard.js` 里那段空白是写了注释的，别顺手补上。
 
 回收的触发端在主进程：`startPurgeWatchdog()` 每 60 秒读一次当前可见游戏标签的 `workingSetSize`，超过阈值（默认 900MB）才发 IPC —— 只读指标、只发一个信号，不动任何渲染/GPU 开关。
 
-设置页 **Flash 兼容** 里可以单独关闭伪装、改强制帧率、切设备字体、开关网络桥与纹理回收。
+### 降载实测（本机 2520×1680、系统缩放 200%、Intel Iris Xe）
+
+同一页面、同一窗口、同一份 SWF，只切换开关：
+
+| 指标 | 关闭 | 开启（默认 120 万像素预算） | 变化 |
+|---|---|---|---|
+| 页面内 `devicePixelRatio` | 2.00 | **1.49** | — |
+| canvas 后备缓冲 | 1920 × 1120 | **1434 × 836** | — |
+| 后备缓冲像素 | 2,150,400 | **1,198,824** | **−44%** |
+| 每秒像素吞吐 | 146.6 M | **83.6 M** | −43% |
+| 文本度量缓存 | 未启用 | 命中 123 / 未命中 127（命中率 0.49） | — |
+| 静音的 info 级日志 | 0 | 6–118 条 | — |
+
+采集与 A/B（`INK_SECONDS` 走环境变量：本环境下 Electron 不接受裸数字作为第三个命令行参数，会直接退出）：
+
+```bash
+INK_SECONDS=16 INK_DPR_BUDGET=0       npx electron scripts/profile-page.cjs <url>   # 基线
+INK_SECONDS=16 INK_DPR_BUDGET=1200000 npx electron scripts/profile-page.cjs <url>   # 开启降载
+```
+
+> 窗口**必须可见**才有意义（脚本里已 `showInactive()`）：隐藏窗口的 rAF 被节流到 1fps，测出来的帧率与 CPU 全是假的，连「回收有没有真的重建渲染目标」都会测成假阴性。
+
+设置页 **Flash 兼容** 里可以单独关闭伪装、改强制帧率、切设备字体、开关网络桥、纹理回收、渲染分辨率预算、文本度量缓存、日志静音。
 
 ---
 
@@ -319,12 +354,14 @@ src/main/       主进程：窗口、标签、下载、扩展、加速、设置
                 socketbridge.js  TCP ↔ WebSocket 桥（Ruffle 的 socketProxy 服务端）
 src/preload/    chrome（外壳 API）/ content（Ruffle 注入）/ popover
                 flash-shim.js    Flash 存在性伪装（document-start 主世界）
-                mole-guard.js    键盘守卫 + 无损纹理回收（移植自安卓微端）
+                mole-guard.js    降载（DPR 预算 / 文本缓存 / 日志）+ 键盘守卫 + 纹理回收
 src/renderer/   chrome（外壳）/ newtab / settings / popover / player
 scripts/        copy-ruffle.mjs（安装后复制 Ruffle 运行时）
                 package-linux.cjs（deb/rpm 打包器：x64 / arm64 / loong64）
                 test-bridge.cjs（桥接层自测，含真实登录服握手）
-                test-page.cjs（真实 Electron 加载官服/平行服，断言 Flash 检测与字体）
+                test-page.cjs（真实 Electron 加载官服/平行服，14 项断言 + 截图）
+                profile-page.cjs（性能剖析：CPU / 帧间隔 / 像素吞吐 / 文本缓存命中率）
+docs/android-port/  安卓端两份源码的原样复制 + 移植对照（见上）
 electron-builder.yml  Windows 侧（NSIS + MSI）与 Linux 元数据
 ```
 

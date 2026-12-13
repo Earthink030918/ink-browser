@@ -184,6 +184,45 @@
         </p>
       </div>
       <div class="card">
+        <div class="card-title">渲染分辨率预算</div>
+        <p class="desc">
+          Ruffle 会按屏幕缩放比（125% / 150% / 200%）把 Flash 舞台放大后光栅化，
+          2.5K 屏上一块 960×560 的舞台会变成 1920×1120 —— 多出来的像素肉眼看不出来，
+          却实打实吃 GPU 带宽与 CPU，表现为风扇狂转、机身发烫、画面掉帧。
+          这里的预算是「允许的后备缓冲像素上限」：低于预算时保持原分辨率，
+          只砍掉超出原生分辨率的那部分超采样，<b>永不降采样，画面不会变虚</b>。
+        </p>
+        <div class="segmented" id="dprSeg">
+          <button data-v="2200000">接近原生</button>
+          <button data-v="1200000">默认</button>
+          <button data-v="800000">省电</button>
+          <button data-v="0">关闭</button>
+        </div>
+        <p class="desc" id="dprHint"></p>
+      </div>
+      <div class="card">
+        <label class="switch-row">
+          <span>文本度量缓存</span>
+          <input type="checkbox" id="flashTextCache" class="switch" />
+        </label>
+        <p class="desc">
+          Ruffle 的中文字体渲染在每行文字布局时会对每一对相邻汉字各算三次字体宽度
+          （算字距用），聊天框、好友列表这类文本密集界面会持续烧掉大量主线程时间。
+          开启后相同的「字体 + 文本」只真算一次，排版结果逐像素不变。
+        </p>
+      </div>
+      <div class="card">
+        <label class="switch-row">
+          <span>静音控制台 info 级日志</span>
+          <input type="checkbox" id="flashConsoleQuiet" class="switch" />
+        </label>
+        <p class="desc">
+          只丢弃 <code>log</code> / <code>info</code> / <code>debug</code>，
+          警告与错误全部保留。Ruffle 与老页面在 info 级别刷得最凶，每条都要跨
+          wasm 边界做字符串转换。
+        </p>
+      </div>
+      <div class="card">
         <label class="switch-row">
           <span>长跑纹理回收</span>
           <input type="checkbox" id="flashPurge" class="switch" />

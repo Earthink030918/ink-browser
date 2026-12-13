@@ -251,6 +251,14 @@ function registerIpc() {
       allowNetworking: settings.get('flash.allowNetworking') || 'all',
       // 设备字体渲染器：canvas = 跟随系统字体（见 preload/content.js 的说明）
       deviceFontRenderer: settings.get('flash.deviceFontRenderer') || 'canvas',
+      // 渲染分辨率预算（像素）：钳制 devicePixelRatio，砍掉高分屏超采样。
+      // 0 = 关闭。移植自安卓 shell.html 0.2 段，见 preload/mole-guard.js。
+      dprBudget: Number(settings.get('flash.dprBudget')) || 0,
+      // 文本度量记忆化 / 静音 log·info·debug（安卓 0.5 与 1.1.4 段）
+      textCache: settings.get('flash.textCache') !== false,
+      consoleQuiet: settings.get('flash.consoleQuiet') !== false,
+      // 纹理回收冷却时间（毫秒）
+      purgeGapMs: Number(settings.get('flash.purgeGapMs')) || 240000,
       // TCP 桥条目：让 SWF 里的 Socket 能连到登录服 / 对局服
       socketProxy: useBridge ? bridge.entries() : []
     };
@@ -494,9 +502,10 @@ function startPurgeWatchdog() {
       if (!wc) continue;
       const mb = Math.round((m.memory?.workingSetSize || 0) / 1024);
       if (mb >= limit) {
-        console.log(`[purge] 游戏页占用 ${mb}MB ≥ ${limit}MB，通知页面回收纹理`);
+        const gap = Number(settings.get('flash.purgeGapMs')) || 240000;
+        console.log(`[purge] 游戏页占用 ${mb}MB ≥ ${limit}MB，通知页面回收纹理（冷却 ${Math.round(gap / 1000)}s）`);
         try {
-          wc.send('ink:purge-tex', 240000);
+          wc.send('ink:purge-tex', gap);
         } catch {}
       }
     }

@@ -72,7 +72,10 @@ app.whenReady().then(async () => {
       wmode: 'opaque',
       allowNetworking: 'all',
       deviceFontRenderer: 'canvas',
-      socketProxy: entries
+      socketProxy: entries,
+      dprBudget: process.env.INK_DPR_BUDGET === undefined ? 1200000 : Number(process.env.INK_DPR_BUDGET),
+      textCache: process.env.INK_TEXT_CACHE !== '0',
+      consoleQuiet: process.env.INK_CONSOLE_QUIET !== '0'
     };
   });
 
@@ -115,6 +118,10 @@ app.whenReady().then(async () => {
   // 给 Ruffle 的 wasm 初始化 + SWF 自身加载留时间（平行服的 Client.swf 较大）
   const WAIT_MS = Number(process.env.INK_WAIT) || 9000;
   await new Promise((r) => setTimeout(r, WAIT_MS));
+  /* 必须让窗口可见：隐藏窗口里 Ruffle 不出帧，渲染目标的 resize/重建
+     路径根本不会执行，测出来的「没重建」是假阴性。 */
+  win.showInactive();
+  await new Promise((r) => setTimeout(r, 2500));
   console.log(`等待 ${WAIT_MS}ms 后 | 桥: ${JSON.stringify(bridge.stats)}`);
 
   const fetchProbe = await win.webContents
@@ -141,11 +148,32 @@ app.whenReady().then(async () => {
 
   const purgeProbe = await win.webContents
     .executeJavaScript(
-      `(function () {
+      `(async function () {
         if (typeof window.__inkPurgeTex !== 'function') return { installed: false };
-        var first = window.__inkPurgeTex(0);          // 首次应立即触发
-        var second = window.__inkPurgeTex(240000);    // 冷却期内应被拒绝
-        return { installed: true, first: first, second: second, state: window.__inkGuardState() };
+        var p = document.querySelector('ruffle-player,ruffle-embed,ruffle-object');
+        var c = p && p.shadowRoot ? p.shadowRoot.querySelector('canvas') : null;
+        var before = c ? c.width + 'x' + c.height : null;
+        /* 只看 500ms 后的尺寸是测不出来的：抖动 1px 后会在两帧内还原。
+           要证明「渲染目标真的被重建过」，得盯住 canvas 的 width/height
+           属性变更数 —— Ruffle 重建时一定会重设这两者。 */
+        var mut = 0;
+        var mo = null;
+        try {
+          mo = new MutationObserver(function (list) { mut += list.length; });
+          if (c) mo.observe(c, { attributes: true, attributeFilter: ['width', 'height'] });
+        } catch (e) {}
+        var first = window.__inkPurgeTex(0);            // 首次应立即触发
+        await new Promise(function (r) { setTimeout(r, 1500); });
+        try { if (mo) mo.disconnect(); } catch (e) {}
+        var c2 = p && p.shadowRoot ? p.shadowRoot.querySelector('canvas') : null;
+        var after = c2 ? c2.width + 'x' + c2.height : null;
+        var second = window.__inkPurgeTex(240000);      // 冷却期内应被拒绝
+        return {
+          installed: true, first: first, second: second,
+          before: before, after: after, canvasMutations: mut, rebuilt: mut > 0 || before !== after,
+          state: window.__inkGuardState(),
+          perf: (typeof window.__inkPerfState === 'function') ? window.__inkPerfState() : null
+        };
       })()`
     )
     .catch((err) => ({ error: err.message }));
@@ -180,6 +208,7 @@ app.whenReady().then(async () => {
             backgroundExecutionMode: String(cfg.backgroundExecutionMode)
           },
           shimInstalled: !!window.__inkFlashShimInstalled,
+          perf: (typeof window.__inkPerfState === 'function') ? window.__inkPerfState() : null,
           guard: guard
         };
       })()`
@@ -212,7 +241,11 @@ app.whenReady().then(async () => {
     ['Ruffle 已插入影片元素', probe.rufflePlayers > 0],
     ['设备字体 = canvas（跟随系统）', probe.ruffleConfig.deviceFontRenderer === 'canvas'],
     ['socketProxy 已注入内核', probe.ruffleConfig.socketProxy > 0],
-    ['Flash 伪装已装上', probe.shimInstalled === true]
+    ['Flash 伪装已装上', probe.shimInstalled === true],
+    ['渲染分辨率已按预算钳制', !!(probe.perf && probe.perf.dprCapApplied && probe.perf.dprNow < probe.perf.dprRaw)],
+    ['文本度量缓存已装载', !!(probe.perf && /canvas|offscreen/.test(probe.perf.textPatched))],
+    ['回收已真正重建渲染目标', purgeProbe.rebuilt === true],
+    ['回收冷却期生效', purgeProbe.second === false]
   ];
 
   let ok = 0;

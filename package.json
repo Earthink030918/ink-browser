@@ -1,7 +1,7 @@
 {
   "name": "ink-browser",
   "productName": "尘墨浏览器",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "尘墨浏览器 — Chromium + Ruffle 双内核的 Flash 兼容浏览器，内置摩尔庄园网络加速。",
   "main": "src/main/main.js",
   "author": {
