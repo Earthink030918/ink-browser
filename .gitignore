@@ -1,0 +1,9 @@
+node_modules/
+dist/
+out/
+src/renderer/vendor/ruffle/
+*.log
+.DS_Store
+Thumbs.db
+.env
+.tmp-downloads/

@@ -1,0 +1,78 @@
+appId: moe.ink.browser
+productName: 尘墨浏览器
+copyright: Copyright © 2026 ink-browser contributors
+
+directories:
+  output: dist
+  buildResources: build
+
+files:
+  - src/**/*
+  - package.json
+  - "!**/*.map"
+  - "!**/node_modules/*/{test,__tests__,tests,example,examples}/**"
+  - "!node_modules/@ruffle-rs/**"
+
+asar: true
+compression: maximum
+electronLanguages:
+  - zh-CN
+  - en-US
+
+win:
+  icon: build/icon.png
+  target:
+    - target: nsis
+      arch:
+        - x64
+        - ia32
+        - arm64
+  artifactName: InkBrowser-${version}-win-${arch}.${ext}
+
+nsis:
+  oneClick: false
+  perMachine: false
+  allowToChangeInstallationDirectory: true
+  createDesktopShortcut: true
+  shortcutName: 尘墨浏览器
+  artifactName: InkBrowser-${version}-win-${arch}-setup.${ext}
+
+linux:
+  target:
+    - target: deb
+      arch:
+        - x64
+        - ia32
+        - armv7l
+        - arm64
+    - target: rpm
+      arch:
+        - x64
+        - ia32
+        - armv7l
+        - arm64
+    - target: AppImage
+      arch:
+        - x64
+        - ia32
+        - armv7l
+        - arm64
+  category: Network;WebBrowser
+  synopsis: Flash 兼容浏览器
+  description: 尘墨浏览器 — Chromium + Ruffle 双内核，内置摩尔庄园网络加速。
+  artifactName: InkBrowser-${version}-linux-${arch}.${ext}
+
+deb:
+  depends:
+    - libgtk-3-0
+    - libnotify4
+    - libnss3
+    - libxss1
+    - libxtst6
+    - xdg-utils
+    - libatspi2.0-0
+    - libsecret-1-0
+
+rpm:
+  depends:
+    - libXScrnSaver

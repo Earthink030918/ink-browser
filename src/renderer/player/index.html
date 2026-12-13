@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'self' 'wasm-unsafe-eval'; connect-src 'self' data: blob:; img-src 'self' data: blob:" />
+<title>Flash 播放器</title>
+<link rel="stylesheet" href="player.css" />
+</head>
+<body>
+<div class="bar" id="bar">
+  <span class="name" id="name">Flash 影片</span>
+  <span class="spacer"></span>
+  <span class="tag">Ruffle 引擎</span>
+</div>
+<div class="stage" id="stage">
+  <div class="boot" id="boot">正在启动 Ruffle…</div>
+</div>
+<script src="/vendor/ruffle/ruffle.js"></script>
+<script src="player.js"></script>
+</body>
+</html>

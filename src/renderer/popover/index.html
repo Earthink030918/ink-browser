@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; script-src 'self'" />
+<title>面板</title>
+<link rel="stylesheet" href="popover.css" />
+</head>
+<body>
+<div class="panel" id="panel">
+
+  <!-- 下载 -->
+  <section class="view" id="view-downloads" hidden>
+    <header class="head">
+      <h3>下载内容</h3>
+      <div class="head-actions">
+        <button class="link" id="dlOpenFolder">打开文件夹</button>
+        <button class="link" id="dlClear">清除已完成</button>
+      </div>
+    </header>
+    <div class="list" id="dlList"></div>
+  </section>
+
+  <!-- 扩展 -->
+  <section class="view" id="view-extensions" hidden>
+    <header class="head">
+      <h3>扩展</h3>
+      <span class="hint" id="extCount"></span>
+    </header>
+
+    <div class="stores">
+      <button class="store" id="storeChrome">
+        <span class="store-ico" style="background:linear-gradient(135deg,#4285f4,#34a853)">C</span>
+        <span class="store-txt">
+          <b>Chrome 应用商店</b>
+          <i>安装 .crx 扩展</i>
+        </span>
+      </button>
+      <button class="store" id="storeFirefox">
+        <span class="store-ico" style="background:linear-gradient(135deg,#ff9640,#ff3b7f)">F</span>
+        <span class="store-txt">
+          <b>Firefox 附加组件</b>
+          <i>扩展与主题</i>
+        </span>
+      </button>
+    </div>
+
+    <div class="list" id="extList"></div>
+
+    <footer class="foot">
+      <button class="btn" id="extInstall">从文件安装</button>
+      <button class="btn ghost" id="extUnpacked">加载已解压</button>
+    </footer>
+  </section>
+
+</div>
+<script src="popover.js"></script>
+</body>
+</html>

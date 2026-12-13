@@ -1,0 +1,221 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; script-src 'self'" />
+<title>设置 — 尘墨浏览器</title>
+<link rel="stylesheet" href="settings.css" />
+</head>
+<body>
+<div class="layout">
+  <aside class="side">
+    <div class="side-head">
+      <svg class="mini-logo" viewBox="0 0 64 64">
+        <defs><linearGradient id="g" x1="0" y1="0" x2="1" y2="1"><stop offset="0%" stop-color="#6f6ff0"/><stop offset="100%" stop-color="#c06cf0"/></linearGradient></defs>
+        <path d="M32 4c9 11 17 19.5 17 29.5A17 17 0 0 1 15 33.5C15 23.5 23 15 32 4z" fill="url(#g)"/>
+        <path d="M32 20c4.4 5.4 8 9.6 8 14.2A8 8 0 0 1 24 34.2c0-4.6 3.6-8.8 8-14.2z" fill="#fff" opacity="0.92"/>
+      </svg>
+      <span>设置</span>
+    </div>
+    <nav class="nav" id="nav">
+      <a href="#home" data-sec="home"><span class="ni">⌂</span>主页与启动</a>
+      <a href="#search" data-sec="search"><span class="ni">⌕</span>搜索</a>
+      <a href="#appearance" data-sec="appearance"><span class="ni">◐</span>外观</a>
+      <a href="#downloads" data-sec="downloads"><span class="ni">↓</span>下载</a>
+      <a href="#tabs" data-sec="tabs"><span class="ni">▤</span>标签页与浏览</a>
+      <a href="#network" data-sec="network"><span class="ni">⇅</span>网络加速</a>
+      <a href="#flash" data-sec="flash"><span class="ni">◈</span>Flash 兼容</a>
+      <a href="#extensions" data-sec="extensions"><span class="ni">✦</span>扩展</a>
+      <a href="#privacy" data-sec="privacy"><span class="ni">⛨</span>隐私与安全</a>
+      <a href="#about" data-sec="about"><span class="ni">ⓘ</span>关于</a>
+    </nav>
+    <div class="side-foot" id="versionTag">v0.0.0</div>
+  </aside>
+
+  <main class="content" id="content">
+
+    <section id="home">
+      <h2>主页与启动</h2>
+      <div class="card">
+        <div class="card-title">主页</div>
+        <p class="desc">新标签页与启动时打开的页面。</p>
+        <div class="row">
+          <input id="homepageInput" type="text" placeholder="ink://newtab" />
+          <button class="btn" id="homepageSave">保存</button>
+        </div>
+        <div class="row gap">
+          <button class="btn ghost" id="homepageReset">恢复为新标签页</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="search">
+      <h2>搜索</h2>
+      <div class="card">
+        <div class="card-title">默认搜索引擎</div>
+        <p class="desc">地址栏与主页搜索框都会使用这里选中的引擎。默认 Bing。</p>
+        <div class="engines" id="engines"></div>
+      </div>
+    </section>
+
+    <section id="appearance">
+      <h2>外观</h2>
+      <div class="card">
+        <div class="card-title">主题</div>
+        <div class="segmented" id="themeSeg">
+          <button data-v="system">跟随系统</button>
+          <button data-v="light">浅色</button>
+          <button data-v="dark">深色</button>
+        </div>
+        <p class="desc" id="themeNote">安装 Firefox 主题类扩展后，浏览器外壳会自动套用其配色。</p>
+      </div>
+    </section>
+
+    <section id="downloads">
+      <h2>下载</h2>
+      <div class="card">
+        <div class="card-title">下载位置</div>
+        <div class="row">
+          <input id="dlDir" type="text" readonly />
+          <button class="btn" id="dlDirPick">选择目录</button>
+          <button class="btn ghost" id="dlOpen">打开</button>
+        </div>
+        <label class="switch-row">
+          <span>每次下载前询问保存位置</span>
+          <input type="checkbox" id="dlAsk" class="switch" />
+        </label>
+      </div>
+    </section>
+
+    <section id="tabs">
+      <h2>标签页与浏览</h2>
+      <div class="card">
+        <label class="switch-row">
+          <span>允许后台标签页降频（省内存，但游戏可能掉帧）</span>
+          <input type="checkbox" id="bgThrottle" class="switch" />
+        </label>
+        <p class="desc">关闭后所有标签页保持全速运行。游玩摩尔庄园时建议保持关闭。</p>
+      </div>
+    </section>
+
+    <section id="network">
+      <h2>网络加速</h2>
+      <div class="card">
+        <label class="switch-row">
+          <span>启用网络加速</span>
+          <input type="checkbox" id="accEnabled" class="switch" />
+        </label>
+        <p class="desc">
+          只对下面白名单里的主机做 DNS 预解析、TCP/TLS 预握手、连接复用与渲染调度优化。
+          不经过任何代理，不连接白名单以外的地址。
+        </p>
+        <div class="segmented" id="levelSeg">
+          <button data-v="off">关闭</button>
+          <button data-v="balanced">标准</button>
+          <button data-v="aggressive">激进</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">加速白名单</div>
+        <p class="desc">每行一个域名。默认值取自摩尔庄园官方客户端配置。</p>
+        <textarea id="hostsArea" rows="7" spellcheck="false"></textarea>
+        <div class="row gap">
+          <button class="btn" id="hostsSave">保存并预热</button>
+          <button class="btn ghost" id="hostsDefault">恢复默认</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">运行状态</div>
+        <dl class="kv" id="netStats">
+          <dt>预热次数</dt><dd id="statWarm">—</dd>
+          <dt>失败次数</dt><dd id="statFail">—</dd>
+          <dt>当前档位</dt><dd id="statLevel">—</dd>
+        </dl>
+      </div>
+    </section>
+
+    <section id="flash">
+      <h2>Flash 兼容</h2>
+      <div class="card">
+        <label class="switch-row">
+          <span>伪装本机已安装 Flash Player 32</span>
+          <input type="checkbox" id="flashStealth" class="switch" />
+        </label>
+        <p class="desc">
+          在页面脚本执行之前伪造 <code>navigator.plugins</code> / <code>navigator.mimeTypes</code> /
+          <code>ActiveXObject</code> 与 <code>swfobject</code>，让"检测到没装 Flash 就跳走"的
+          老门户页放行。关掉后部分游戏会直接提示安装 Flash。
+        </p>
+      </div>
+      <div class="card">
+        <div class="card-title">帧率</div>
+        <p class="desc">
+          不指定时 Ruffle 可能按屏幕刷新率推进逻辑，高刷屏上会变成双倍速。
+          摩尔庄园系列自动使用 24fps，无需手动设置。
+        </p>
+        <div class="segmented" id="fpsSeg">
+          <button data-v="0">跟随影片</button>
+          <button data-v="24">24 fps</button>
+          <button data-v="30">30 fps</button>
+          <button data-v="60">60 fps</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="extensions">
+      <h2>扩展</h2>
+      <div class="card">
+        <div class="card-title">扩展商店</div>
+        <p class="desc">浏览器右上角的扩展图标里也能直接打开这两个商店。</p>
+        <div class="row gap">
+          <button class="btn" id="storeChrome">Chrome 应用商店</button>
+          <button class="btn" id="storeFirefox">Firefox 附加组件</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card-title">已安装</div>
+        <ul class="ext-list" id="extList"></ul>
+        <div class="row gap">
+          <button class="btn" id="extInstall">从文件安装 (.crx/.xpi)</button>
+          <button class="btn ghost" id="extUnpacked">加载已解压扩展</button>
+        </div>
+      </div>
+    </section>
+
+    <section id="privacy">
+      <h2>隐私与安全</h2>
+      <div class="card">
+        <div class="card-title">清除浏览数据</div>
+        <p class="desc">清除缓存、Cookie 与站点存储。扩展和设置会保留。</p>
+        <button class="btn danger" id="clearData">清除数据</button>
+      </div>
+    </section>
+
+    <section id="about">
+      <h2>关于</h2>
+      <div class="card">
+        <div class="about-head">
+          <svg class="mini-logo big" viewBox="0 0 64 64">
+            <path d="M32 4c9 11 17 19.5 17 29.5A17 17 0 0 1 15 33.5C15 23.5 23 15 32 4z" fill="url(#g)"/>
+            <path d="M32 20c4.4 5.4 8 9.6 8 14.2A8 8 0 0 1 24 34.2c0-4.6 3.6-8.8 8-14.2z" fill="#fff" opacity="0.92"/>
+          </svg>
+          <div>
+            <div class="about-name">尘墨浏览器</div>
+            <div class="about-sub" id="aboutVer">—</div>
+          </div>
+        </div>
+        <dl class="kv" id="aboutKv"></dl>
+        <div class="row gap">
+          <button class="btn ghost" id="openGithub">打开 GitHub 仓库</button>
+        </div>
+      </div>
+    </section>
+
+  </main>
+</div>
+<script src="settings.js"></script>
+</body>
+</html>

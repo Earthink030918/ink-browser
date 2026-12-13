@@ -1,0 +1,131 @@
+'use strict';
+
+const fs = require('node:fs');
+const path = require('node:path');
+const { app } = require('electron');
+
+/**
+ * 摩尔庄园官方服 / 平行服的默认加速白名单。
+ * 来源：官方客户端 resources/app/config.json 与 mole-client/config.json（本地只读提取）。
+ * 用户可在设置页增删；不填则加速模块不预热任何主机。
+ */
+const DEFAULT_MOLE_HOSTS = [
+  'mole.61.com',
+  'mole.61player.com',
+  'mole.61player.asia',
+  'mole-sub.61player.com',
+  '175.178.55.57',
+  'mole-mirror.kuro-smc.moe'
+];
+
+const DEFAULTS = {
+  version: 1,
+  homepage: 'ink://newtab',
+  searchEngine: 'bing',
+  theme: 'system',
+  downloadDir: '',
+  askDownloadPath: false,
+  acceleration: {
+    enabled: true,
+    level: 'balanced', // off | balanced | aggressive
+    hosts: DEFAULT_MOLE_HOSTS.slice(),
+    preconnectOnStartup: true
+  },
+  tabs: {
+    backgroundThrottling: false,
+    hibernateAfterMinutes: 30
+  },
+  extensions: {
+    enabled: true
+  },
+  flash: {
+    // 伪装 navigator.plugins / mimeTypes，让"检测本机 Flash"的入口页放行
+    stealth: true,
+    // 0 = 跟随 SWF 自身帧率；摩尔庄园系列固定 24（否则高刷屏会双倍速推进逻辑）
+    frameRate: 0,
+    wmode: 'opaque',
+    allowNetworking: 'all'
+  }
+};
+
+function deepMerge(base, patch) {
+  if (Array.isArray(base) || Array.isArray(patch)) return patch === undefined ? base : patch;
+  if (typeof base !== 'object' || base === null) return patch === undefined ? base : patch;
+  const out = { ...base };
+  for (const [k, v] of Object.entries(patch || {})) {
+    if (v && typeof v === 'object' && !Array.isArray(v) && typeof base[k] === 'object' && base[k] !== null) {
+      out[k] = deepMerge(base[k], v);
+    } else {
+      out[k] = v;
+    }
+  }
+  return out;
+}
+
+class Settings {
+  constructor() {
+    this.file = path.join(app.getPath('userData'), 'settings.json');
+    this.data = deepMerge(DEFAULTS, {});
+    this.listeners = new Set();
+    this.load();
+  }
+
+  load() {
+    try {
+      const raw = fs.readFileSync(this.file, 'utf8');
+      this.data = deepMerge(DEFAULTS, JSON.parse(raw));
+    } catch {
+      this.data = deepMerge(DEFAULTS, {});
+    }
+    return this.data;
+  }
+
+  save() {
+    try {
+      fs.mkdirSync(path.dirname(this.file), { recursive: true });
+      fs.writeFileSync(this.file, JSON.stringify(this.data, null, 2), 'utf8');
+    } catch (err) {
+      console.error('[settings] save failed:', err.message);
+    }
+  }
+
+  all() {
+    return JSON.parse(JSON.stringify(this.data));
+  }
+
+  get(keyPath) {
+    return keyPath.split('.').reduce((o, k) => (o == null ? undefined : o[k]), this.data);
+  }
+
+  patch(partial) {
+    this.data = deepMerge(this.data, partial || {});
+    this.save();
+    this.emit();
+    return this.all();
+  }
+
+  reset() {
+    this.data = deepMerge(DEFAULTS, {});
+    this.save();
+    this.emit();
+    return this.all();
+  }
+
+  onChange(fn) {
+    this.listeners.add(fn);
+    return () => this.listeners.delete(fn);
+  }
+
+  emit() {
+    const snapshot = this.all();
+    for (const fn of this.listeners) {
+      try {
+        fn(snapshot);
+      } catch (err) {
+        console.error('[settings] listener error:', err.message);
+      }
+    }
+  }
+}
+
+module.exports = { Settings, DEFAULT_MOLE_HOSTS, DEFAULTS };

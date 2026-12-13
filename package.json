@@ -1,0 +1,28 @@
+{
+  "name": "ink-browser",
+  "productName": "尘墨浏览器",
+  "version": "0.1.0",
+  "description": "尘墨浏览器 — Chromium + Ruffle 双内核的 Flash 兼容浏览器，内置摩尔庄园网络加速。",
+  "main": "src/main/main.js",
+  "author": {
+    "name": "ink-browser contributors"
+  },
+  "license": "MIT",
+  "private": false,
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron . --dev",
+    "postinstall": "node scripts/copy-ruffle.mjs",
+    "dist:win": "electron-builder --win --x64 --ia32 --arm64",
+    "dist:linux": "electron-builder --linux --x64 --ia32 --armv7l --arm64",
+    "dist": "npm run dist:win"
+  },
+  "dependencies": {
+    "adm-zip": "0.6.1"
+  },
+  "devDependencies": {
+    "@ruffle-rs/ruffle": "0.8.0",
+    "electron": "33.4.11",
+    "electron-builder": "26.18.0"
+  }
+}

@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; script-src 'self'" />
+<title>新标签页</title>
+<link rel="stylesheet" href="newtab.css" />
+</head>
+<body>
+<main class="stage">
+  <div class="brand">
+    <svg class="logo" viewBox="0 0 64 64" aria-hidden="true">
+      <defs>
+        <linearGradient id="inkGrad" x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0%" stop-color="#6f6ff0" />
+          <stop offset="55%" stop-color="#8f6bf2" />
+          <stop offset="100%" stop-color="#c06cf0" />
+        </linearGradient>
+      </defs>
+      <path d="M32 4c9 11 17 19.5 17 29.5A17 17 0 0 1 15 33.5C15 23.5 23 15 32 4z" fill="url(#inkGrad)" />
+      <path d="M32 20c4.4 5.4 8 9.6 8 14.2A8 8 0 0 1 24 34.2c0-4.6 3.6-8.8 8-14.2z" fill="#ffffff" opacity="0.92" />
+      <circle cx="45" cy="19" r="3.2" fill="#ffffff" opacity="0.75" />
+    </svg>
+    <h1>尘墨浏览器</h1>
+  </div>
+
+  <form class="search" id="searchForm" autocomplete="off">
+    <span class="engine-ico" id="engineIco">
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <rect x="2" y="2" width="20" height="20" rx="6" fill="#0b7d73" />
+        <path d="M10 5h2.4v9.4l3.6-2.1 1.2 2.1-4.8 2.8H10V5z" fill="#fff" />
+      </svg>
+    </span>
+    <input id="q" type="text" spellcheck="false" placeholder="使用 Bing 搜索，或者输入网址" />
+    <button class="go" type="submit" aria-label="搜索">
+      <svg viewBox="0 0 24 24"><path d="M10.5 4a6.5 6.5 0 1 0 4.06 11.58l3.68 3.67 1.42-1.42-3.67-3.68A6.5 6.5 0 0 0 10.5 4zm0 2a4.5 4.5 0 1 1 0 9 4.5 4.5 0 0 1 0-9z" fill="currentColor"/></svg>
+    </button>
+  </form>
+
+  <nav class="tiles" id="tiles"></nav>
+
+  <p class="hint" id="hint">拖住标签页往外拖可以变成新窗口 · 菜单「文件 → 打开本地 SWF」可直接播放 .swf</p>
+</main>
+<script src="newtab.js"></script>
+</body>
+</html>

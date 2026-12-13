@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<title>无法访问此页面</title>
+<style>
+  html, body { margin: 0; height: 100%; }
+  body {
+    background: #fbfbfd; color: #15141a;
+    font: 14px/1.7 "Segoe UI", "Microsoft YaHei UI", system-ui, sans-serif;
+    display: flex; align-items: center; justify-content: center;
+  }
+  .box { max-width: 520px; padding: 0 24px; }
+  h1 { font-size: 22px; margin: 0 0 10px; font-weight: 650; }
+  p { margin: 0 0 8px; color: #55555f; }
+  code {
+    background: #eeedf4; border-radius: 6px; padding: 2px 7px;
+    font-family: ui-monospace, Consolas, monospace; font-size: 12.5px;
+    word-break: break-all;
+  }
+  .hint { margin-top: 18px; font-size: 12.5px; color: #6f6f7d; }
+</style>
+</head>
+<body>
+<div class="box">
+  <h1>无法访问此页面</h1>
+  <p id="msg">连接被中断。</p>
+  <p><code id="url"></code></p>
+  <p class="hint">如果这是摩尔庄园的地址，请检查网络加速白名单里是否包含该域名，或稍后重试。</p>
+</div>
+<script>
+  const p = new URLSearchParams(location.search);
+  const code = p.get('code') || '';
+  const desc = p.get('desc') || '';
+  document.getElementById('msg').textContent = desc ? `${desc}（${code}）` : '连接被中断。';
+  document.getElementById('url').textContent = p.get('url') || '';
+</script>
+</body>
+</html>
