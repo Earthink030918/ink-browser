@@ -151,6 +151,7 @@ class Shell {
     const emit = () => this.pushChrome();
 
     const update = () => {
+      if (!wc || wc.isDestroyed()) return;
       tab.url = wc.getURL() || tab.url;
       tab.title = wc.getTitle() || tab.title || '新标签页';
       tab.isGame = this.isGameUrl(tab.url);
@@ -484,33 +485,45 @@ class Shell {
   }
 
   stateSnapshot() {
+    const empty = { tabs: [], activeId: null, nav: null, chromeHeight: CHROME_H };
+    if (!this.win || this.win.isDestroyed()) return empty;
+
     const active = this.activeTab();
+    const liveActive = active && active.view && !active.view.webContents.isDestroyed() ? active : null;
+
     return {
-      tabs: this.tabs.map((t) => ({
-        id: t.id,
-        title: t.title || '新标签页',
-        url: t.url,
-        favicon: t.favicon,
-        loading: t.loading,
-        isGame: t.isGame
-      })),
+      tabs: this.tabs
+        .filter((t) => t.view && !t.view.webContents.isDestroyed())
+        .map((t) => ({
+          id: t.id,
+          title: t.title || '新标签页',
+          url: t.url,
+          favicon: t.favicon,
+          loading: t.loading,
+          isGame: t.isGame
+        })),
       activeId: this.activeId,
       chromeHeight: this.win.isFullScreen() ? 0 : CHROME_H,
-      nav: active
+      nav: liveActive
         ? {
-            canGoBack: active.view.webContents.navigationHistory.canGoBack(),
-            canGoForward: active.view.webContents.navigationHistory.canGoForward(),
-            loading: active.loading,
-            url: active.url,
-            secure: /^https:/i.test(active.url) || /^ink:/i.test(active.url),
-            zoom: active.view.webContents.getZoomFactor()
+            canGoBack: liveActive.view.webContents.navigationHistory.canGoBack(),
+            canGoForward: liveActive.view.webContents.navigationHistory.canGoForward(),
+            loading: liveActive.loading,
+            url: liveActive.url,
+            secure: /^https:/i.test(liveActive.url) || /^ink:/i.test(liveActive.url),
+            zoom: liveActive.view.webContents.getZoomFactor()
           }
         : null
     };
   }
 
   pushChrome() {
-    this.sendToChrome('shell:state', this.stateSnapshot());
+    if (!this.win || this.win.isDestroyed()) return;
+    try {
+      this.sendToChrome('shell:state', this.stateSnapshot());
+    } catch (err) {
+      // 窗口正在销毁时可能拿不到 navigationHistory，忽略即可
+    }
   }
 
   focusAddressBar() {
