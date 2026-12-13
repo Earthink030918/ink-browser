@@ -162,6 +162,37 @@
           <button data-v="60">60 fps</button>
         </div>
       </div>
+      <div class="card">
+        <div class="card-title">设备字体</div>
+        <p class="desc">
+          选「跟随系统」时，Flash 里的设备字体交由系统字体栈渲染，中文按你装的中文字体显示，
+          不需要任何字体文件。Ruffle 自带字体集没有 CJK 字形，选它中文会成片消失。
+        </p>
+        <div class="segmented" id="fontSeg">
+          <button data-v="canvas">跟随系统（推荐）</button>
+          <button data-v="embedded">Ruffle 自带字体</button>
+        </div>
+      </div>
+      <div class="card">
+        <label class="switch-row">
+          <span>游戏网络转发桥（Socket）</span>
+          <input type="checkbox" id="flashBridge" class="switch" />
+        </label>
+        <p class="desc">
+          Flash 的 <code>Socket</code> 在浏览器里无法直连 TCP，必须经本地桥转发到登录服 /
+          对局服。关掉后游戏能加载，但登录与进入场景会失败。
+        </p>
+      </div>
+      <div class="card">
+        <label class="switch-row">
+          <span>长跑纹理回收</span>
+          <input type="checkbox" id="flashPurge" class="switch" />
+        </label>
+        <p class="desc">
+          游戏长时间运行后显存会单调上涨直至画面冻死。开启后占用超过阈值时让 Ruffle 重建一次
+          渲染目标来归还纹理，游戏状态与登录态不受影响（自带 4 分钟冷却）。
+        </p>
+      </div>
     </section>
 
     <section id="extensions">

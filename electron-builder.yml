@@ -22,11 +22,8 @@ electronLanguages:
 win:
   icon: build/icon.png
   target:
-    - target: nsis
-      arch:
-        - x64
-        - ia32
-        - arm64
+    - nsis
+    - msi
   artifactName: InkBrowser-${version}-win-${arch}.${ext}
 
 nsis:
@@ -37,29 +34,37 @@ nsis:
   shortcutName: 尘墨浏览器
   artifactName: InkBrowser-${version}-win-${arch}-setup.${ext}
 
+msi:
+  oneClick: false
+  perMachine: false
+  createDesktopShortcut: true
+  createStartMenuShortcut: true
+  shortcutName: 尘墨浏览器
+  artifactName: InkBrowser-${version}-win-${arch}.${ext}
+  # WiX 4 默认按英文（1033 / cp1252）校验字符串，中文产品名会直接报 LGHT0311。
+  # 指定 zh-CN 文化后数据库按 UTF-8 写，顺带让安装向导也是中文。
+  additionalLightArgs:
+    - -cultures:zh-CN
+    # ICE 校验要连 Windows Installer 服务（msiexec），CI / 沙箱里常常不可用，
+    # 报 LGHT0217 直接中断。关掉 ICE 不影响 MSI 本身可用性。
+    - -sval
+
+# Linux 的 deb / rpm 由 scripts/package-linux.mjs + nfpm 生成（Windows 上也能跑），
+# 这里的 linux 段只作为元数据与 CI 兜底（Linux 机器上有 fpm 时可走 electron-builder）。
 linux:
   target:
     - target: deb
       arch:
         - x64
-        - ia32
-        - armv7l
         - arm64
     - target: rpm
       arch:
         - x64
-        - ia32
-        - armv7l
-        - arm64
-    - target: AppImage
-      arch:
-        - x64
-        - ia32
-        - armv7l
         - arm64
   category: Network;WebBrowser
   synopsis: Flash 兼容浏览器
   description: 尘墨浏览器 — Chromium + Ruffle 双内核，内置摩尔庄园网络加速。
+  executableName: ink-browser
   artifactName: InkBrowser-${version}-linux-${arch}.${ext}
 
 deb:

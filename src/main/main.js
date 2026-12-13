@@ -29,6 +29,7 @@ const { DownloadManager } = require('./downloads');
 const { ExtensionManager } = require('./extensions');
 const { Shell, CHROME_H } = require('./shell');
 const { engineList } = require('./search');
+const { SocketBridge } = require('./socketbridge');
 
 const RENDERER = path.join(__dirname, '..', 'renderer');
 
@@ -66,6 +67,7 @@ let ses = null;
 let accelerator = null;
 let downloads = null;
 let extensions = null;
+let bridge = null;
 
 const MIME = {
   '.html': 'text/html; charset=utf-8',
@@ -236,16 +238,21 @@ function registerIpc() {
   ipcMain.on('ink:ruffle-config', (e) => {
     let url = '';
     try {
-      url = e.sender.getURL() || '';
+      url = (e.senderFrame && e.senderFrame.url) || e.sender.getURL() || '';
     } catch {}
     const isMole = /(^|\.)mole|61\.com|61player|kuro-smc/i.test(url);
     const configured = Number(settings.get('flash.frameRate')) || 0;
+    const useBridge = settings.get('flash.socketBridge') !== false && Boolean(bridge && bridge.port);
     e.returnValue = {
       stealth: settings.get('flash.stealth') !== false,
       // 摩尔庄园的 SWF 是 24fps，显式声明可避免 Ruffle 按屏幕刷新率推逻辑
       frameRate: isMole ? 24 : configured,
       wmode: settings.get('flash.wmode') || 'opaque',
-      allowNetworking: settings.get('flash.allowNetworking') || 'all'
+      allowNetworking: settings.get('flash.allowNetworking') || 'all',
+      // 设备字体渲染器：canvas = 跟随系统字体（见 preload/content.js 的说明）
+      deviceFontRenderer: settings.get('flash.deviceFontRenderer') || 'canvas',
+      // TCP 桥条目：让 SWF 里的 Socket 能连到登录服 / 对局服
+      socketProxy: useBridge ? bridge.entries() : []
     };
   });
 
@@ -433,6 +440,68 @@ function registerIpc() {
     const total = metrics.reduce((sum, p) => sum + (p.memory?.workingSetSize || 0), 0);
     return { main: Math.round(m.rss / 1048576), processes: metrics.length, workingSetMB: Math.round(total / 1024) };
   });
+  // Flash 网络桥状态（排障用：能看到隧道计数与白名单条目数）
+  ipcMain.handle('app:bridge', () => ({
+    enabled: settings.get('flash.socketBridge') !== false,
+    running: Boolean(bridge && bridge.port),
+    port: bridge ? bridge.port : 0,
+    entries: bridge ? bridge.entries().length : 0,
+    stats: bridge ? { ...bridge.stats } : null
+  }));
+}
+
+/* ---------- 纹理回收看护 ---------- */
+
+/**
+ * 移植自安卓微端的「回收机制」的触发端。
+ *
+ * 安卓由 Java 侧轮询 GPU 显存闸位（getProcessMemoryInfo.summary.graphics）；
+ * 桌面这里没有等价的、无副作用的口径，退一步用渲染进程的
+ * workingSetSize —— 它包含 GPU 侧映射，涨到阈值时说明画面长跑的
+ * 纹理一直在堆。只对**当前可见的游戏标签**、且只发信号，真正的重建
+ * 由页面里的 __inkPurgeTex() 做（带 4 分钟冷却，绝不连发）。
+ *
+ * 刻意不碰任何渲染/GPU 开关：这里只读指标、只发一个 IPC。
+ */
+function startPurgeWatchdog() {
+  const timer = setInterval(() => {
+    if (settings.get('flash.texPurge') === false) return;
+    const limit = Number(settings.get('flash.purgeThresholdMB')) || 900;
+
+    const targets = new Map(); // pid -> webContents
+    for (const sh of shells) {
+      if (!sh.win || sh.win.isDestroyed() || !sh.win.isVisible()) continue;
+      for (const t of sh.tabs) {
+        if (t.id !== sh.activeId || !t.view) continue;
+        try {
+          const wc = t.view.webContents;
+          if (!wc || wc.isDestroyed()) continue;
+          if (!sh.isGameUrl(t.url)) continue;
+          targets.set(wc.getOSProcessId(), wc);
+        } catch {}
+      }
+    }
+    if (!targets.size) return;
+
+    let metrics;
+    try {
+      metrics = app.getAppMetrics();
+    } catch {
+      return;
+    }
+    for (const m of metrics) {
+      const wc = targets.get(m.pid);
+      if (!wc) continue;
+      const mb = Math.round((m.memory?.workingSetSize || 0) / 1024);
+      if (mb >= limit) {
+        console.log(`[purge] 游戏页占用 ${mb}MB ≥ ${limit}MB，通知页面回收纹理`);
+        try {
+          wc.send('ink:purge-tex', 240000);
+        } catch {}
+      }
+    }
+  }, 60_000);
+  if (typeof timer.unref === 'function') timer.unref();
 }
 
 /* ---------- 启动 ---------- */
@@ -466,6 +535,19 @@ app.whenReady().then(async () => {
   extensions = new ExtensionManager(settings, ses, (snap) => broadcast('ext:changed', snap));
   await extensions.loadAll();
 
+  /* TCP ↔ WebSocket 桥。Ruffle 的 web 版不能开原生 TCP，SWF 里的 Socket
+     只能经这一层转发；没有它，登录服（123.206.131.236:1863）握手必失败。
+     只绑 127.0.0.1、只转发白名单 host:port，页面拿不到通用中继能力。 */
+  if (settings.get('flash.socketBridge') !== false) {
+    bridge = new SocketBridge({ onLog: (m) => console.log('[bridge]', m) });
+    try {
+      await bridge.start();
+    } catch (err) {
+      console.error('[bridge] 启动失败，Flash 网络功能将不可用:', err.message);
+      bridge = null;
+    }
+  }
+
   // 白名单域名的 CSP 放宽：让 Ruffle 能加载本地 wasm（仅限加速白名单，其它站点不动）
   ses.webRequest.onHeadersReceived((details, callback) => {
     const relax = accelerator.isWhitelisted(details.url);
@@ -479,6 +561,7 @@ app.whenReady().then(async () => {
 
   registerIpc();
   installMenu();
+  startPurgeWatchdog();
 
   settings.onChange((next) => {
     if (next.theme) nativeTheme.themeSource = next.theme;
@@ -525,4 +608,10 @@ app.on('window-all-closed', () => {
 
 process.on('uncaughtException', (err) => {
   console.error('[ink] uncaught:', err);
+});
+
+app.on('before-quit', () => {
+  try {
+    if (bridge) bridge.stop();
+  } catch {}
 });

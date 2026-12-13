@@ -44,7 +44,15 @@ const DEFAULTS = {
     // 0 = 跟随 SWF 自身帧率；摩尔庄园系列固定 24（否则高刷屏会双倍速推进逻辑）
     frameRate: 0,
     wmode: 'opaque',
-    allowNetworking: 'all'
+    allowNetworking: 'all',
+    // 设备字体：'canvas' = 跟随系统字体（默认，中文正常显示）；
+    // 'embedded' = 只用 Ruffle 自带字体集（无 CJK 字形，中文会消失）
+    deviceFontRenderer: 'canvas',
+    // Flash 的 Socket 必须经本地 TCP↔WS 桥转发；关掉等于游戏连不上服务器
+    socketBridge: true,
+    // 长跑纹理回收：主进程按渲染进程占用触发，页内自带 4 分钟冷却
+    texPurge: true,
+    purgeThresholdMB: 900
   }
 };
 

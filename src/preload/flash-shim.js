@@ -22,7 +22,41 @@
  *   在此之前页面拿到的至少是一个"看起来正常"的返回值，不会抛异常。
  */
 
-const FLASH_VERSION = '32.0.0.465';
+/* 版本必须报 **31.x**，不能报 32 —— 这是查了站点脚本之后改的，不是保险起见。
+ *
+ * webres.61.com 的 swfobject.js（SWFObject 1.x 定制版）里有这么一段：
+ *
+ *     checkUpgrade(a) {
+ *       if (getPlayerVersion().major === 32) {
+ *         if (window.top !== window.self) return false;
+ *         else { this.upgrade(a); return true; }      // ← 把播放器容器换成升级 iframe
+ *       } else {
+ *         var b = navigator.plugins["Shockwave Flash"];
+ *         if (!/.*\.dll$/i.test(b.filename) && !/.*\.plugin$/i.test(b.filename)) {
+ *           this.upgrade(a); return true;
+ *         }
+ *       }
+ *     }
+ *
+ * 也就是说：报 32 会被当成「Adobe 已停服的那个 EOL 版本」，容器里的影片被
+ * 直接替换成「请升级 Flash」的 iframe，游戏压根不会被插入；而不报 32 时，
+ * 它还会再检查 plugin.filename 必不必须以 .dll / .plugin 结尾 —— 报
+ * internal-not-available 同样会被判成不合格。
+ *
+ * 两处都按真实 Windows 上 Flash 31 的特征来：版本 31.0 r175，
+ * filename = NPSWF32_31_0_0_175.dll。 */
+const FLASH_VERSION = '31.0.0.175';
+/* 真实 Flash Player 的 plugin.description 不是点分版本号，而是
+   "Shockwave Flash 31.0 r175" —— 这一点决定了站点能不能判定"已装 Flash"：
+   swfobject 2.x 用正则 /^.*\s+(\S+\s+\S+$)/ 从 description 里抠出「末两段」，
+   再按 \. 与字母切出 major/minor/revision。若 description 写成
+   "Shockwave Flash 31.0.0.175"，抠出来就是 "Flash 31.0.0.175"，
+   parseInt("Flash") = NaN → hasFlashPlayerVersion() 恒为 false →
+   embedSWF 走「未装 Flash」分支，只把容器显示出来、不插入影片。 */
+const FLASH_VERSION_DESC = `Shockwave Flash ${FLASH_VERSION.split('.')[0]}.${FLASH_VERSION.split('.')[1]} r${FLASH_VERSION.split('.')[3]}`;
+/* Windows 上 Flash 的插件文件名长这样；SWFObject 1.x 用它判断"这是不是
+   一个真的 Flash 安装"（见上面的 checkUpgrade）。 */
+const FLASH_PLUGIN_FILENAME = `NPSWF${FLASH_VERSION.split('.')[0]}_${FLASH_VERSION.replace(/\./g, '_')}.dll`;
 
 module.exports = String.raw`
 (function () {
@@ -31,8 +65,8 @@ module.exports = String.raw`
 
   var VERSION = '${FLASH_VERSION}';
   var VERSION_COMMAS = VERSION.replace(/\./g, ',');
-  var VERSION_DESC = 'Shockwave Flash ' + VERSION;
-  var VERSION_SHORT = 'Shockwave Flash ' + VERSION.split('.')[0] + '.' + VERSION.split('.')[1] + ' r' + VERSION.split('.')[3];
+  var VERSION_DESC = '${FLASH_VERSION_DESC}';
+  var VERSION_SHORT = VERSION_DESC;
 
   /* ---------- 伪造 Plugin / MimeType ---------- */
 
@@ -53,7 +87,7 @@ module.exports = String.raw`
     0: flashMime,
     1: flashFutureMime,
     name: VERSION_SHORT,
-    filename: 'internal-not-available',
+    filename: '${FLASH_PLUGIN_FILENAME}',
     description: VERSION_DESC,
     length: 2,
     item: function (i) { return this[i] || null; },
@@ -204,13 +238,46 @@ module.exports = String.raw`
   });
 
   /* ---------- swfobject 兜底 ----------
-     有些门户直接调用 window.swfobject.getFlashPlayerVersion()，
-     若脚本自身没加载成功会抛错，这里给一份最小实现。 */
+     有些门户直接调用 window.swfobject.embedSWF()，若它自己的 swfobject.js
+     没加载成功（http 资源被拦、CDN 挂了），页面会静默白屏：容器在、影片
+     不在。这里给一份**真会插入元素**的最小实现 —— 生成的
+     <object type="application/x-shockwave-flash"> 正好是 Ruffle polyfill
+     认可的形状，所以后续接管不受影响。
+     注意：站点自己的 swfobject.js 会在本脚本之后加载并覆盖它，这是有意的，
+     真实实现永远优先于这份兜底。 */
+  function buildObject(id, src, width, height, params, attrs) {
+    var obj = document.createElement('object');
+    obj.setAttribute('type', 'application/x-shockwave-flash');
+    obj.setAttribute('data', src);
+    obj.setAttribute('id', id || '');
+    obj.setAttribute('name', id || '');
+    obj.setAttribute('width', String(width || '100%'));
+    obj.setAttribute('height', String(height || '100%'));
+    if (attrs) for (var ak in attrs) { try { obj.setAttribute(ak, attrs[ak]); } catch (e) {} }
+    var p = params || {};
+    for (var pk in p) {
+      if (pk === 'movie') continue;
+      if (p[pk] === undefined || p[pk] === null) continue;
+      var param = document.createElement('param');
+      param.setAttribute('name', pk);
+      param.setAttribute('value', String(p[pk]));
+      obj.appendChild(param);
+    }
+    return obj;
+  }
+
+  function mountInto(target, node) {
+    var el = typeof target === 'string' ? document.getElementById(target) : target;
+    if (!el) return null;
+    if (el.parentNode) el.parentNode.replaceChild(node, el);
+    return node;
+  }
+
   if (!window.swfobject) {
     var parts = VERSION.split('.').map(Number);
     window.swfobject = {
       getFlashPlayerVersion: function () {
-        return { major: parts[0], minor: parts[1], release: parts[2], revision: parts[3], toString: function () { return VERSION; } };
+        return { major: parts[0], minor: parts[1], release: parts[3], revision: parts[3], toString: function () { return VERSION; } };
       },
       hasFlashPlayerVersion: function (need) {
         var n = String(need).split('.').map(Number);
@@ -220,11 +287,26 @@ module.exports = String.raw`
         }
         return true;
       },
-      ua: {},
-      embedSWF: function () { return null; },
+      ua: { pv: parts, w3: true, ie: false, win: true, mac: false, wk: 0 },
+      embedSWF: function (src, id, width, height, ver, xiSwfUrl, params, attrs, cb) {
+        var obj = buildObject(id, src, width, height, params, attrs);
+        var done = mountInto(id, obj);
+        if (done && params && params.wmode) {
+          try { done.style.display = 'block'; } catch (e) {}
+        }
+        if (typeof cb === 'function') cb({ success: Boolean(done), id: id, ref: done });
+        return done;
+      },
+      createSWF: function (attrs, params, id) {
+        var obj = buildObject(id || (attrs && attrs.id), attrs && attrs.data, attrs && attrs.width, attrs && attrs.height, params, attrs);
+        return mountInto(id || (attrs && attrs.id), obj);
+      },
+      getObjectById: function (id) { return document.getElementById(id); },
       registerObject: function () {},
-      createSWF: function () { return null; },
-      removeSWF: function () {}
+      removeSWF: function (id) {
+        var el = document.getElementById(id);
+        if (el && el.parentNode) el.parentNode.removeChild(el);
+      }
     };
   }
 })();

@@ -5,6 +5,7 @@ const path = require('node:path');
 const { webFrame, ipcRenderer, contextBridge } = require('electron');
 
 const FLASH_SHIM = require('./flash-shim');
+const MOLE_GUARD = require('./mole-guard');
 
 /**
  * 页面侧 preload。
@@ -65,7 +66,7 @@ if (isInternal) {
     },
     navigate: (input) => ipcRenderer.send('tab:navigate', { input }),
     onSettings: (cb) => on('settings:changed', cb),
-    onDownloads: (cb) => on('downloads:updated', cb),
+    onDownloads: (cb) => on('downloads:update', cb),
     onExtensions: (cb) => on('ext:changed', cb)
   });
 }
@@ -84,12 +85,33 @@ if (!isInternal) {
     return flashConfig;
   };
 
-  /* ---- 1. 最早时机：伪装 Flash 存在性 ---- */
+  /* ---- 1. 最早时机：伪装 Flash 存在性 ----
+     必须**同步**落在主世界，且早于页面任何内联脚本：官服入口页第一件事就是
+     new SWFObject(...)/swfobject.embedSWF(...)，探测不到 Flash 就直接不插影片。
+     webFrame.executeJavaScript 是投递任务，与页面 <script> 的先后不保证，
+     所以优先走 contextBridge.executeInMainWorld（Electron 28+，同步求值）。 */
   if (getFlashConfig().stealth !== false) {
+    let done = false;
     try {
-      webFrame.executeJavaScript(FLASH_SHIM);
+      const cb = require('electron').contextBridge;
+      if (cb && typeof cb.executeInMainWorld === 'function') {
+        cb.executeInMainWorld({
+          func: (src) => {
+            (0, eval)(src);
+          },
+          args: [FLASH_SHIM]
+        });
+        done = true;
+      }
     } catch (err) {
-      console.warn('[ink] flash shim failed:', err.message);
+      console.warn('[ink] flash shim (sync) failed:', err.message);
+    }
+    if (!done) {
+      try {
+        webFrame.executeJavaScript(FLASH_SHIM);
+      } catch (err) {
+        console.warn('[ink] flash shim failed:', err.message);
+      }
     }
   }
 
@@ -149,7 +171,34 @@ if (!isInternal) {
         upgradeToHttps: false,
         warnOnUnsupportedContent: false,
         contextMenu: 'on',
-        logLevel: 'error'
+        logLevel: 'error',
+
+        /* ---- 字体：跟随系统 ----
+           Ruffle 两档设备字体渲染器：
+             'embedded'（默认）—— 只认自带字体集。web 版拿不到系统字体，
+                                未知字体名一律回退到无 CJK 字形的 Noto Sans，
+                                SimSun / 宋体 / SimHei / Tahoma 全报
+                                "Unknown device font"，中文整段消失。
+             'canvas'        —— 把设备字体绘制交给浏览器 canvas，字体解析
+                                走系统字体栈，未知字体名由系统 fallback 到
+                                自带中文字体。零字体文件、零体积增长。
+           所以「跟随系统」就等于 canvas 这一档，不是往里塞字体文件
+           （实测无效：Ruffle 只按字体内部 family 名注册，URL 文件名不参与匹配）。 */
+        deviceFontRenderer: cfg.deviceFontRenderer || 'canvas',
+
+        /* ---- 后台继续跑 ----
+           切标签时若走 pause，回来会一次性补帧并补跑积压 timer，游戏把积压
+           逻辑全做一遍 → 一串时间戳跳变的数据包发出去 → 服务器判定时序错乱
+           直接踢下线。'mainThread' 让后台用 Worker 按影片帧率继续 tick。
+           取值只有 'none' | 'mainThread'，写错会静默回落成 none。 */
+        backgroundExecutionMode: 'mainThread',
+
+        /* ---- TCP 桥 ----
+           Ruffle 的 web 版开不了原生 TCP，Socket 只能把字节流塞进
+           WebSocket 由本地进程转发（见 main/socketbridge.js）。
+           不配这一项，登录服 123.206.131.236:1863 的握手直接失败，
+           表现就是「密码没错但登不上去、进不了场景」。 */
+        socketProxy: Array.isArray(cfg.socketProxy) ? cfg.socketProxy : []
       };
       // 帧率：不写会让 Ruffle 按屏幕刷新率推进逻辑（高刷屏直接双倍速）
       if (cfg.frameRate && cfg.frameRate > 0) options.frameRate = cfg.frameRate;
@@ -161,6 +210,15 @@ if (!isInternal) {
       await webFrame.executeJavaScript(code);
       const ok = await webFrame.executeJavaScript('!!(window.RufflePlayer && window.RufflePlayer.newest)');
       if (!ok) throw new Error('Ruffle 加载失败');
+
+      /* 守卫层（键盘守卫 + 无损纹理回收），移植自安卓微端 shell.html。
+         必须在 Ruffle 之后注入：它要包装 RufflePlayer 原型的
+         openVirtualKeyboard，并等播放器元素出现。 */
+      try {
+        await webFrame.executeJavaScript(MOLE_GUARD);
+      } catch (err) {
+        console.warn('[ink] guard install failed:', err.message);
+      }
       return true;
     })();
     return ruffleReady;
@@ -269,6 +327,15 @@ if (!isInternal) {
       setTimeout(() => observer.disconnect(), 20000);
     } catch {}
   }
+
+  /* 主进程内存看护 → 触发纹理回收（见 main.js 的 purge watchdog）。
+     只在需要时执行，回收本身有 4 分钟冷却，不会成为负担。 */
+  ipcRenderer.on('ink:purge-tex', (_e, minGapMs) => {
+    const gap = Number(minGapMs) || 0;
+    webFrame
+      .executeJavaScript(`window.__inkPurgeTex && window.__inkPurgeTex(${gap})`)
+      .catch(() => {});
+  });
 
   if (document.readyState === 'loading') {
     document.addEventListener('DOMContentLoaded', bootPage, { once: true });

@@ -1,6 +1,7 @@
 node_modules/
 dist/
 out/
+.tools/
 src/renderer/vendor/ruffle/
 *.log
 .DS_Store

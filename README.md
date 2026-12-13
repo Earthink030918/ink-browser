@@ -11,7 +11,7 @@
 | # | 需求 | 状态 | 说明 |
 |---|---|---|---|
 | 1 | 摩尔庄园官服 / 平行服加速 | ✅ 已实现 | 白名单预解析 + TCP/TLS 预握手 + 连接复用 + 渲染调度，见 [网络加速](#网络加速) |
-| 2 | Windows + Linux，多架构 | ⚠️ 部分 | Win x64/ia32/**arm64** ✅；Linux x64/ia32/armv7l/arm64 ✅；**龙架构（loong64）上游不支持**，见下文 |
+| 2 | Windows + Linux，多架构 | ⚠️ 部分 | Win x64/ia32/**arm64** → `.exe`（NSIS）+ `.msi` 双格式 ✅；Linux x64/arm64/**龙架构 loong64** → `.deb` + `.rpm` ✅；**32 位 x86 Linux 无解**（Electron 上游从不出 linux-ia32 产物），见 [已知限制](#已知限制) |
 | 3 | 安装 ≤30MB，常驻 ≤100MB | ❌ 未达标 | Chromium 内核本身 ~180MB。实测数据见 [体积与内存](#体积与内存实测) |
 | 4 | Chromium 扩展 + Firefox 扩展/主题 | ⚠️ 部分 | Chrome 扩展 ✅；Firefox 扩展经 manifest 适配后可加载 ✅（受 API 差异限制）；Firefox 主题 → 映射为外壳配色 ✅ |
 | 5 | 下载图标跳动 + 进度条列表 | ✅ 已实现 | 有活动下载时图标上下跳动，列表带实时进度条 / 速度 / 暂停继续 |
@@ -33,11 +33,41 @@ npm start
 Windows 打包：
 
 ```bash
-npm run dist:win     # 产出 NSIS 安装包（x64 / ia32 / arm64）
-npm run dist:linux   # 产出 deb + rpm + AppImage（x64 / ia32 / armv7l / arm64）
+npm run dist:win     # 每个架构同时出 NSIS 安装包 + MSI 安装包（x64 / ia32 / arm64）
+npm run dist:linux   # deb + rpm（x64 / arm64 / loong64，Windows 上也能跑）
 ```
 
-Linux 打包建议在 Linux 上跑（electron-builder 交叉打 Linux 包在 Windows 上不可靠）。
+产物命名：
+
+```
+dist/InkBrowser-0.1.0-win-x64-setup.exe     NSIS 安装包（可选安装目录）
+dist/InkBrowser-0.1.0-win-x64.msi           MSI 安装包（企业批量部署用）
+dist/InkBrowser-0.1.0-linux-x64.deb          Debian / Ubuntu / UOS / 麒麟
+dist/InkBrowser-0.1.0-linux-loong64.rpm      龙架构（Loongnix / Deepin 25 等）
+```
+
+Linux 的 deb / rpm **不用** electron-builder 的 target，也不需要在 Linux 机器上跑：
+`scripts/package-linux.cjs` 自己拼应用目录（`/opt/ink-browser`），再交给 [nfpm](https://nfpm.goreleaser.com)
+出包。原因很硬：electron-builder 的 deb/rpm 依赖 Ruby 写的 `fpm`，Windows 上没有可用二进制；
+而它的 `Arch` 枚举里根本没有 `loong64`，龙架构会直接判 unsupported。
+
+装法（文件名里的架构标签是 x64 / arm64 / loong64，包内声明的架构分别是 amd64 / arm64 / loong64、x86_64 / aarch64 / loongarch64）：
+
+```bash
+sudo dpkg -i InkBrowser-0.1.0-linux-x64.deb && sudo apt -f install   # Debian / Ubuntu / UOS / 麒麟
+sudo rpm -ivh InkBrowser-0.1.0-linux-loong64.rpm                     # Fedora / openEuler / 龙芯 rpm 系
+```
+
+包内布局：程序在 `/opt/ink-browser`，`/usr/bin/ink-browser` 是指过去的软链，`.desktop` 与图标进
+`/usr/share/applications` 与 `/usr/share/icons/hicolor`。postinst 会把 `chrome-sandbox` 设成
+`root:root` + `4755`——少了这一步，非特权用户启动会直接报 sandbox 错误。
+
+国内网络下打包要一个环境变量（WiX / NSIS 工具链在 GitHub 上）：
+
+```bash
+export ELECTRON_BUILDER_BINARIES_MIRROR=https://npmmirror.com/mirrors/electron-builder-binaries/
+# 龙芯那份 Electron 只有 GitHub 有；本机若挂了全局代理，直连（curl --noproxy '*'）反而更快
+```
 
 ---
 
@@ -80,14 +110,46 @@ Linux 打包建议在 Linux 上跑（electron-builder 交叉打 Linux 包在 Win
 | 探测点 | 返回值 |
 |---|---|
 | `navigator.plugins.length` | 3 |
-| `navigator.plugins['Shockwave Flash']` | 真对象，`description` = `Shockwave Flash 32.0.0.465` |
+| `navigator.plugins['Shockwave Flash']` | 真对象，`description` = `Shockwave Flash 31.0 r175` |
+| 同上 `.filename` | `NPSWF31_31_0_0_175.dll` |
 | `navigator.mimeTypes['application/x-shockwave-flash']` | 真对象，`enabledPlugin` 已挂 |
-| `new ActiveXObject('ShockwaveFlash.ShockwaveFlash')` | 返回对象，`GetVariable('$version')` = `WIN 32,0,0,465` |
-| `window.swfobject` | 最小实现，`hasFlashPlayerVersion()` 恒真 |
+| `new ActiveXObject('ShockwaveFlash.ShockwaveFlash')` | 返回对象，`GetVariable('$version')` = `WIN 31,0,0,175` |
+| `window.swfobject` | 兜底实现，`embedSWF()` 会**真的插入** `<object>`，不是空函数 |
 | `embed.GetVariable / PercentLoaded / IsPlaying / ...` | 补齐到 `HTMLEmbedElement.prototype` |
 
-实测（本地验证页，在解析阶段 `document.write` 输出）：
-`plugins=3 | flash=true | GetVariable=function | version=WIN 32,0,0,465`
+**为什么版本必须报 31，不能报 32（v0.1.1 修正）**
+
+这条是查了站点脚本才定的，不是保险起见。`webres.61.com/common/js/swfobject.js`（SWFObject 1.x 定制版）里有：
+
+```js
+checkUpgrade(a) {
+  if (getPlayerVersion().major === 32) {
+    if (window.top !== window.self) return false;
+    else { this.upgrade(a); return true; }        // 把播放器容器换成「升级 Flash」iframe
+  } else {
+    var b = navigator.plugins["Shockwave Flash"];
+    if (!/.*\.dll$/i.test(b.filename) && !/.*\.plugin$/i.test(b.filename)) {
+      this.upgrade(a); return true;               // filename 不是 dll/plugin 也判不合格
+    }
+  }
+}
+```
+
+`32` 是 Adobe 停服的那个 EOL 版本，站点见 32 就直接把影片换成升级提示——游戏根本没有被插入，用户看到的就是「判定非 Flash、登录不了」。v0.1.0 报 `32.0.0.465` 正好踩中这一条；同时 `description` 写成点分格式会让 swfobject 2.x 正则抠出 `Flash 32.0.0.465`，`parseInt` 得 `NaN`，`hasFlashPlayerVersion()` 恒 false。
+
+v0.1.1 把三处一起改：版本 `31.0.0.175`、`description` 用真实格式 `Shockwave Flash 31.0 r175`、`filename` 用 Windows 的真实插件名 `NPSWF31_31_0_0_175.dll`。
+
+实测（`scripts/test-page.cjs`，真实 Electron 加载官服与平行服两个页面）：
+
+```
+✓ 插件描述为真实 Flash 格式     ✓ 插件 filename 形如 NPSWF*.dll
+✓ mimeTypes.enabledPlugin 存在  ✓ 站点 swfobject 解析出版本
+✓ hasFlashPlayerVersion 为真    ✓ 没有触发「升级 Flash」iframe
+✓ Ruffle 已插入影片元素         ✓ 设备字体 = canvas
+✓ socketProxy 已注入内核        ✓ Flash 伪装已装上        10/10
+```
+
+两个站点都实测渲染出了游戏画面（官服「开始」入口页、平行服登录页），中文正常。
 
 **② 走 polyfill 而不是直接 createPlayer**
 
@@ -104,11 +166,58 @@ allowNetworking: 'all'
 openUrlMode: 'allow'
 upgradeToHttps: false   http 站点的资源不强升 https
 favorFlash: true        尽量按 Flash 语义行事
+deviceFontRenderer: 'canvas'     设备字体交给系统字体栈（见下）
+backgroundExecutionMode: 'mainThread'  切标签不停 tick（见下）
+socketProxy: [...]      登录服/对局服的 TCP 桥（见下）
 ```
 
-另外给标签页开了 `allowRunningInsecureContent`，否则 https 页面里的 http/ws 资源会被 Chromium 拦掉，表现为黑屏。
+**④ 设备字体：跟随系统（v0.1.1）**
 
-设置页 **Flash 兼容** 里可以单独关闭伪装、改强制帧率。
+Ruffle 有两档设备字体渲染器：
+
+| 档位 | 行为 |
+|---|---|
+| `embedded`（**默认**） | 只用自带字体集。web 版拿不到系统字体，未知字体名（SimSun / 宋体 / SimHei / Tahoma）全部回落成无 CJK 字形的 Noto Sans —— 中文整段消失 |
+| `canvas` | 设备字体绘制交给浏览器 canvas，字体解析走系统字体栈，未知字体名由系统 fallback 到中文字体。**零字体文件、零体积增长，字形与系统一致** |
+
+v0.1.0 没设这一项，于是走了默认的 `embedded`，这就是「字体缺失 / 中文不显示」。v0.1.1 默认 `canvas`（设置页可切回去）。
+
+顺带记一个反直觉的结论：**往 `fontSources` 里塞字体文件没用** —— Ruffle 只按字体内部的 family 名注册，URL 文件名不参与匹配（把 NotoSansCJK 挂在 `/fonts/SimSun.ttf` 下，页面要 SimSun 依然报 `Unknown device font`）。
+
+**⑤ 游戏网络：TCP ↔ WebSocket 桥（v0.1.1）**
+
+Ruffle 的 web/wasm 版**开不了原生 TCP** —— 浏览器没这个能力。它的 `Socket` 只能把字节流塞进一个 WebSocket，由本地进程转发：
+
+```
+SWF: new Socket() → connect('123.206.131.236', 1863)
+  └→ Ruffle 查 socketProxy 表 → ws://127.0.0.1:<port>/?host=...&port=...
+       └→ 本进程 src/main/socketbridge.js → net.connect(123.206.131.236, 1863)
+```
+
+`1863` 是官方与平行服 `config/Server.xml` 里 `Email` / `DirSer` / `RegistSer` / `Visitor` 四合一登录服；`1201 / 1865 / 1965` 是平行服对局端口；`3001 / 3200` 是 GameSer。**没有这一层，客户端点「登录」后 socket 握手直接失败，界面表现就是「密码没错但登不进去」。**
+
+桥是实现完整的 RFC 6455 服务端（不引入 `ws` 依赖）：握手校验、masked 帧逐帧去掩码、分片、ping/pong、close 双向传播、半帧跨包拼接。安全边界两条：只绑 `127.0.0.1`（随机端口），只转发白名单里的 `host:port` —— 否则任意网页都能借本进程扫内网。
+
+自测（`node scripts/test-bridge.cjs`，含真实登录服）：
+
+```
+✓ 白名单外的目标被拒绝 — HTTP 403
+✓ 登录服握手 101     ✓ Sec-WebSocket-Accept 正确     ✓ 半帧写入未破坏连接
+结果: 4 通过 / 0 失败
+```
+
+**⑥ 键盘守卫 + 纹理回收（v0.1.1，移植自安卓微端）**
+
+| 机制 | 安卓端做法 | 桌面端落点 |
+|---|---|---|
+| 键盘守卫 | 隐藏输入框挪进视口、`openVirtualKeyboard` 在用户手势同步栈里 focus、焦点被抢回时下一拍抢回 | `src/preload/mole-guard.js` 同一套逻辑。Ruffle 把 `#virtual-keyboard` 放在 `top:-100px`，父级 `overflow:hidden` 时聚焦会被立刻丢弃，keydown 就进不了 SWF 文本框 —— 密码看着在打、实际进游戏的字少了 |
+| 纹理回收 | 按显存闸位让 Ruffle 重建渲染目标，保状态不保纹理 | `window.__inkPurgeTex()`：容器宽度 +1px 一帧再还原，触发重新走「尺寸变化 → 重建渲染目标」，旧 WebGL 上下文被丢弃、纹理内存归还，AVM2 状态 / Socket / 登录态全部保留。冷却 4 分钟，后台不触发 |
+
+桌面端有个刻意的**反向移植**：安卓那套输入去重（`DUP_MS` / `SURGE_MAX` / `ECHO_MS`）**没有搬过来**。它存在的唯一原因是 WebView 虚拟键盘会把 `value` 整段回灌；桌面没有那条通路，照搬只会重新制造「密码正确却登不上」的丢字 bug。`mole-guard.js` 里那段空白是写了注释的，别顺手补上。
+
+回收的触发端在主进程：`startPurgeWatchdog()` 每 60 秒读一次当前可见游戏标签的 `workingSetSize`，超过阈值（默认 900MB）才发 IPC —— 只读指标、只发一个信号，不动任何渲染/GPU 开关。
+
+设置页 **Flash 兼容** 里可以单独关闭伪装、改强制帧率、切设备字体、开关网络桥与纹理回收。
 
 ---
 
@@ -159,6 +268,10 @@ mole-mirror.kuro-smc.moe 镜像入口
 | NSIS 安装包 x64 | ≤30MB | **79.9 MB** |
 | NSIS 安装包 ia32 | ≤30MB | **74.9 MB** |
 | NSIS 安装包 arm64 | ≤30MB | **80.3 MB** |
+| MSI 安装包 x64 / ia32 / arm64 | — | **84.4 / 79.6 / 85.9 MB**（WiX 不压缩，比 NSIS 略大） |
+| deb / rpm x64 | — | **85.4 MB / 85.4 MB** |
+| deb / rpm arm64 | — | **83.6 MB / 83.6 MB** |
+| deb / rpm loong64 | — | **108.2 MB / 108.2 MB**（龙芯那份 Electron 本身更大） |
 | 安装后占用 x64 | ≤30MB | **244 MB** |
 | 安装后占用 arm64 | ≤30MB | **258 MB** |
 | 其中 app.asar（本项目代码+Ruffle） | — | 15 MB |
@@ -180,7 +293,16 @@ mole-mirror.kuro-smc.moe 镜像入口
 
 ## 已知限制
 
-**龙架构（LoongArch）**：Electron 官方不发布 loong64 预编译产物，Chromium 也没有上游支持。要支持只能从 Chromium 源码为 LoongArch 打补丁自行编译（数月工作量），或在龙芯社区找第三方 Electron 构建再改 `electron-builder` 的 target。**当前不支持**，不要相信任何声称"一条命令出 loong64 包"的说法。
+**龙架构（LoongArch / loong64）**：Electron 上游（electron/electron）只做到 win32 / linux x64 / arm64 / armv7l，**从不发布 loong64 产物**，所以"官方一条命令出龙芯包"是不存在的。本项目的 loong64 包用龙芯官方仓库 [loongson/electron](https://github.com/loongson/electron) 的 `v33.4.6` 构建拼接而成：
+
+- 与大部队的 33.4.11 差一个补丁版本，主版本号（33 / Chromium 130）一致，扩展与 Ruffle 行为不受影响；
+- 要求 **LoongArch ABI 2.0 + glibc ≥ 2.36 的新世界系统**（Loongnix 25、Deepin 25、AOSC 等），旧世界（glibc 2.28）机器装了也起不来；
+- 打包脚本会自动拉这份二进制：`node scripts/package-linux.cjs --arch=loong64`；
+- 想要"真正的上游支持"，只能从 Chromium 源码为 LoongArch 打补丁自行编译，那是几个月量级的工作，不是改个 target 名字。
+
+**32 位 x86 Linux**：Electron 从 v9 之后就不再发布 `linux-ia32` 产物（33 / 22 / 20 / 19 全部只有 x64、arm64、armv7l），没有 32 位主程序，deb/rpm 的 `i386` 包就是空壳。所以本项目 Linux 侧不提供 x86（32 位），Windows 侧 ia32 正常出包。
+
+**arm64 的 MSI**：electron-builder 内置的 WiX 4.0.0.5512.2 不支持 arm64 平台声明，arm64 的 `.msi` 实际是 **x64 安装器装 arm64 程序**——能装、能跑（Windows 会用 WOW 兼容层执行安装器），只是安装器本身不是原生 arm64。NSIS 侧没有这个问题。
 
 **Firefox 扩展**：manifest 能适配，但 `browser.storage.sync`、`contextualIdentities`、`sidebarAction`、`browser.menus` 等 API 在 Chromium 里不存在，用到就报错。这是内核级差异，不是适配层能补的。
 
@@ -194,9 +316,16 @@ mole-mirror.kuro-smc.moe 镜像入口
 
 ```
 src/main/       主进程：窗口、标签、下载、扩展、加速、设置
+                socketbridge.js  TCP ↔ WebSocket 桥（Ruffle 的 socketProxy 服务端）
 src/preload/    chrome（外壳 API）/ content（Ruffle 注入）/ popover
+                flash-shim.js    Flash 存在性伪装（document-start 主世界）
+                mole-guard.js    键盘守卫 + 无损纹理回收（移植自安卓微端）
 src/renderer/   chrome（外壳）/ newtab / settings / popover / player
 scripts/        copy-ruffle.mjs（安装后复制 Ruffle 运行时）
+                package-linux.cjs（deb/rpm 打包器：x64 / arm64 / loong64）
+                test-bridge.cjs（桥接层自测，含真实登录服握手）
+                test-page.cjs（真实 Electron 加载官服/平行服，断言 Flash 检测与字体）
+electron-builder.yml  Windows 侧（NSIS + MSI）与 Linux 元数据
 ```
 
 ## 许可

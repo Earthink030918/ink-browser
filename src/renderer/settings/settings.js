@@ -181,11 +181,37 @@ function renderFps() {
   for (const btn of $('fpsSeg').children) btn.classList.toggle('on', Number(btn.dataset.v) === fps);
 }
 
+function renderFont() {
+  const mode = settings.flash?.deviceFontRenderer || 'canvas';
+  for (const btn of $('fontSeg').children) btn.classList.toggle('on', btn.dataset.v === mode);
+}
+
 function bindFlash() {
   $('flashStealth').checked = settings.flash?.stealth !== false;
   $('flashStealth').addEventListener('change', async (e) => {
     await patch({ flash: { stealth: e.target.checked } });
     toast(e.target.checked ? '已开启 Flash 伪装，刷新页面后生效' : '已关闭 Flash 伪装');
+  });
+
+  $('flashBridge').checked = settings.flash?.socketBridge !== false;
+  $('flashBridge').addEventListener('change', async (e) => {
+    await patch({ flash: { socketBridge: e.target.checked } });
+    toast(e.target.checked ? '已开启网络转发桥，重启后生效' : '已关闭网络转发桥，游戏将无法登录');
+  });
+
+  $('flashPurge').checked = settings.flash?.texPurge !== false;
+  $('flashPurge').addEventListener('change', async (e) => {
+    await patch({ flash: { texPurge: e.target.checked } });
+    toast(e.target.checked ? '已开启纹理回收' : '已关闭纹理回收');
+  });
+
+  renderFont();
+  $('fontSeg').addEventListener('click', async (e) => {
+    const btn = e.target.closest('button[data-v]');
+    if (!btn) return;
+    await patch({ flash: { deviceFontRenderer: btn.dataset.v } });
+    renderFont();
+    toast('字体设置已保存，刷新页面后生效');
   });
 
   renderFps();
